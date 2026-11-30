@@ -1,0 +1,8 @@
+# Optional: only needed if you deploy with the Wrangler CLI instead of
+# pasting worker.js into the Cloudflare dashboard.
+# Secrets are NOT stored here. Set them with:
+#   npx wrangler secret put ICS_URL
+#   npx wrangler secret put KEY
+name = "kids-school-calendar"
+main = "worker.js"
+compatibility_date = "2026-11-01"
