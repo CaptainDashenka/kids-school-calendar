@@ -24,7 +24,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!env.KEY || url.searchParams.get('key') !== env.KEY) {
-      return new Response('Not found', { status: 404 });
+      return new Response('Secret Key not found', { status: 404 });
     }
     const offsetMin = Number(env.TZ_OFFSET_MIN || 480);
     const nowLocal = Date.now() + offsetMin * 60000;
