@@ -1,8 +1,12 @@
-# Optional: only needed if you deploy with the Wrangler CLI instead of
-# pasting worker.js into the Cloudflare dashboard.
-# Secrets are NOT stored here. Set them with:
-#   npx wrangler secret put ICS_URL
-#   npx wrangler secret put KEY
-name = "kids-school-calendar"
+# Used by Cloudflare Workers Builds (Git integration) and the Wrangler CLI.
+# The name must match the Worker that already exists in the Cloudflare dashboard.
+#
+# Secrets/variables are NOT stored here. Set them in the dashboard
+# (Worker -> Settings -> Variables and Secrets) or with `npx wrangler secret put <NAME>`:
+#   ICS_URL, KEY, KID1, KID2 (and optionally TZ_OFFSET_MIN)
+name = "kids-calendar"
 main = "worker.js"
 compatibility_date = "2026-11-01"
+
+# Don't let a deploy wipe variables that were set in the dashboard.
+keep_vars = true
