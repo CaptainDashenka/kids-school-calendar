@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import worker from '../worker.js';
+import worker from '../src/worker.ts';
 
 const ics = fs.readFileSync(new URL('./sample.ics', import.meta.url), 'utf8');
 globalThis.fetch = async () => new Response(ics, { status: 200 });

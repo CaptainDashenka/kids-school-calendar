@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Cloudflare Worker: 7-day school-events grid for an 800x480 e-ink display.
 // Reads a Google Calendar's private iCal link and puts each event in the row
 // of the child whose name (or initial) appears in the title. Events that name
@@ -20,6 +19,74 @@ const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MAX_NOTES = 4;
 
+/* ---------- types ---------- */
+
+/** The settings this Worker reads (set in Cloudflare, not in the code). */
+interface Env {
+  ICS_URL: string;
+  KEY: string;
+  KID1: string;
+  KID2: string;
+  TZ_OFFSET_MIN?: string; // the "?" means optional: may be missing
+}
+
+/** A date (and maybe a time) read from the calendar file. */
+interface ParsedDate {
+  day: number; // whole days since 1970-01-01, in local time
+  minutes: number; // minutes since local midnight (0 for all-day events)
+  allDay: boolean;
+}
+
+/** Recurrence rule such as FREQ=WEEKLY;BYDAY=MO. Any key may be absent. */
+type Rrule = Partial<Record<string, string>>;
+
+/** One property line of the calendar file, e.g. DTSTART;VALUE=DATE:20261201 */
+interface Prop {
+  name: string;
+  params: Record<string, string>;
+  value: string;
+}
+
+/** An event as read from the file; a field stays null until we see its line. */
+interface RawEvent {
+  ex: number[]; // excluded days (EXDATE)
+  title: string;
+  uid: string;
+  status: string;
+  start: ParsedDate | null;
+  end: ParsedDate | null;
+  rrule: Rrule | null;
+  recId: ParsedDate | null;
+}
+
+/** An event that is known to have a start date. */
+type DatedEvent = RawEvent & { start: ParsedDate };
+
+/** An event placed on one particular day of the grid. */
+interface Placed {
+  title: string;
+  start: ParsedDate;
+  startMinutes: number;
+}
+
+/** Day number -> list of items for that day. */
+type ByDay<T> = Record<number, T[]>;
+
+interface Rows {
+  k1: ByDay<string>;
+  k2: ByDay<string>;
+}
+
+interface RenderInput {
+  days: number[];
+  today: number;
+  rows: Rows;
+  error: string;
+  name1: string;
+  name2: string;
+  updated: string;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -32,17 +99,17 @@ export default {
     const hh = String(new Date(nowLocal).getUTCHours()).padStart(2, '0');
     const mm = String(new Date(nowLocal).getUTCMinutes()).padStart(2, '0');
 
-    let events = [];
+    let events: RawEvent[] = [];
     let error = '';
     try {
       const res = await fetch(env.ICS_URL, { cf: { cacheTtl: 900, cacheEverything: true } });
       if (!res.ok) throw new Error('Calendar fetch failed (' + res.status + ')');
       events = parseEvents(await res.text(), offsetMin);
     } catch (e) {
-      error = String(e.message || e);
+      error = e instanceof Error ? e.message : String(e);
     }
 
-    const days = [];
+    const days: number[] = [];
     for (let i = 0; i < 7; i++) days.push(today + i);
     const byDay = collect(events, days[0], days[6]);
 
@@ -50,7 +117,7 @@ export default {
     const KID2 = nameList(env.KID2);
     if (!error && (!KID1.length || !KID2.length)) error = 'Set the KID1 and KID2 variables';
 
-    const rows = { k1: {}, k2: {} };
+    const rows: Rows = { k1: {}, k2: {} };
     for (const d of days) {
       rows.k1[d] = []; rows.k2[d] = [];
       for (const ev of byDay[d] || []) {
@@ -72,23 +139,23 @@ export default {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     });
   },
-};
+} satisfies ExportedHandler<Env>;
 
 /* ---------- names & labels ---------- */
 
-function nameList(s) {
+function nameList(s: string | undefined): string[] {
   return String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
 }
-function nameRegex(name) {
+function nameRegex(name: string): RegExp {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Full names match in any case; one-letter initials only as a capital.
   const flags = name.length > 1 ? 'giu' : 'gu';
   return new RegExp('(^|[^\\p{L}\\p{N}])' + esc + '(?=$|[^\\p{L}\\p{N}])', flags);
 }
-function matches(title, names) {
+function matches(title: string, names: string[]): boolean {
   return names.some((n) => nameRegex(n).test(title));
 }
-function label(ev, stripNames) {
+function label(ev: Placed, stripNames: string[]): string {
   let t = ev.title || '';
   for (const n of stripNames) t = t.replace(nameRegex(n), '$1');
   t = t.replace(/^[\s\-–—:,&/+]+|[\s\-–—:,&/+]+$/g, '').replace(/\s+for$/i, '').replace(/\s{2,}/g, ' ');
@@ -103,20 +170,20 @@ function label(ev, stripNames) {
 
 /* ---------- iCal parsing ---------- */
 
-function dayNum(y, m, d) { return Math.floor(Date.UTC(y, m - 1, d) / DAY); }
-function weekdayIdx(n) { return (new Date(n * DAY).getUTCDay() + 6) % 7; } // Mon = 0
+function dayNum(y: number, m: number, d: number): number { return Math.floor(Date.UTC(y, m - 1, d) / DAY); }
+function weekdayIdx(n: number): number { return (new Date(n * DAY).getUTCDay() + 6) % 7; } // Mon = 0
 
-function unescapeText(s) {
+function unescapeText(s: string): string {
   return s.replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1');
 }
 
-function parseProp(line) {
+function parseProp(line: string): Prop | null {
   const i = line.indexOf(':');
   if (i < 0) return null;
   const left = line.slice(0, i);
   const value = line.slice(i + 1);
   const parts = left.split(';');
-  const params = {};
+  const params: Record<string, string> = {};
   parts.slice(1).forEach((p) => {
     const k = p.indexOf('=');
     if (k > 0) params[p.slice(0, k).toUpperCase()] = p.slice(k + 1);
@@ -124,7 +191,7 @@ function parseProp(line) {
   return { name: parts[0].toUpperCase(), params, value };
 }
 
-function parseDate(value, offsetMin) {
+function parseDate(value: string, offsetMin: number): ParsedDate | null {
   const m = String(value).trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/);
   if (!m) return null;
   const allDay = m[4] === undefined;
@@ -138,8 +205,8 @@ function parseDate(value, offsetMin) {
   return { day, minutes, allDay };
 }
 
-function parseRrule(v) {
-  const r = {};
+function parseRrule(v: string): Rrule {
+  const r: Rrule = {};
   v.split(';').forEach((kv) => {
     const i = kv.indexOf('=');
     if (i > 0) r[kv.slice(0, i).toUpperCase()] = kv.slice(i + 1);
@@ -147,10 +214,10 @@ function parseRrule(v) {
   return r;
 }
 
-function parseEvents(ics, offsetMin) {
+function parseEvents(ics: string, offsetMin: number): RawEvent[] {
   const lines = ics.replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
-  const events = [];
-  let cur = null;
+  const events: RawEvent[] = [];
+  let cur: RawEvent | null = null;
   let inAlarm = false;
   for (const line of lines) {
     if (line === 'BEGIN:VEVENT') {
@@ -174,7 +241,10 @@ function parseEvents(ics, offsetMin) {
       case 'RRULE': cur.rrule = parseRrule(p.value); break;
       case 'RECURRENCE-ID': cur.recId = parseDate(p.value, offsetMin); break;
       case 'EXDATE':
-        p.value.split(',').forEach((v) => { const d = parseDate(v, offsetMin); if (d) cur.ex.push(d.day); });
+        for (const v of p.value.split(',')) {
+          const d = parseDate(v, offsetMin);
+          if (d) cur.ex.push(d.day);
+        }
         break;
       default: break;
     }
@@ -184,31 +254,33 @@ function parseEvents(ics, offsetMin) {
 
 /* ---------- recurrence & windowing ---------- */
 
-function spanOf(ev) {
+function spanOf(ev: DatedEvent): number {
   if (!ev.end) return 0;
   let last = ev.end.day;
   if (ev.start.allDay || (ev.end.minutes === 0 && ev.end.day > ev.start.day)) last -= 1;
   return Math.max(0, last - ev.start.day);
 }
 
-function starts(ev, winStart, winEnd, span) {
+function starts(ev: DatedEvent, winStart: number, winEnd: number, span: number): number[] {
   const s = ev.start.day;
-  const out = [];
+  const out: number[] = [];
   if (!ev.rrule) { out.push(s); return out; }
   const r = ev.rrule;
-  const interval = +r.INTERVAL || 1;
+  const interval = Number(r.INTERVAL) || 1;
   const maxCount = r.COUNT ? +r.COUNT : Infinity;
   let until = Infinity;
   if (r.UNTIL) { const u = parseDate(r.UNTIL, 0); if (u) until = u.day; }
   const limit = Math.min(winEnd, until);
   let count = 0;
-  const push = (d) => { count++; if (d + span >= winStart) out.push(d); };
+  const push = (d: number): void => { count++; if (d + span >= winStart) out.push(d); };
 
   if (r.FREQ === 'DAILY') {
     for (let i = 0, d = s; d <= limit && count < maxCount && i < 5000; i++, d += interval) push(d);
   } else if (r.FREQ === 'WEEKLY') {
-    const map = { MO: 0, TU: 1, WE: 2, TH: 3, FR: 4, SA: 5, SU: 6 };
-    let idx = (r.BYDAY ? r.BYDAY.split(',') : []).map((t) => map[t.slice(-2)]).filter((x) => x !== undefined);
+    const map: Record<string, number | undefined> = { MO: 0, TU: 1, WE: 2, TH: 3, FR: 4, SA: 5, SU: 6 };
+    let idx: number[] = (r.BYDAY ? r.BYDAY.split(',') : [])
+      .map((t) => map[t.slice(-2)])
+      .filter((x): x is number => x !== undefined);
     if (!idx.length) idx = [weekdayIdx(s)];
     idx.sort((a, b) => a - b);
     const week0 = s - weekdayIdx(s);
@@ -239,13 +311,14 @@ function starts(ev, winStart, winEnd, span) {
   return out;
 }
 
-function collect(events, winStart, winEnd) {
-  const overridden = new Set();
+function collect(events: RawEvent[], winStart: number, winEnd: number): ByDay<Placed> {
+  const overridden = new Set<string>();
   for (const ev of events) if (ev.recId && ev.uid) overridden.add(ev.uid + '|' + ev.recId.day);
 
-  const byDay = {};
-  for (const ev of events) {
-    if (!ev.start || ev.status === 'CANCELLED') continue;
+  const byDay: ByDay<Placed> = {};
+  const dated = events.filter((ev): ev is DatedEvent => ev.start !== null);
+  for (const ev of dated) {
+    if (ev.status === 'CANCELLED') continue;
     const span = spanOf(ev);
     for (const s of starts(ev, winStart, winEnd, span)) {
       if (ev.rrule && (ev.ex.includes(s) || overridden.has(ev.uid + '|' + s))) continue;
@@ -259,26 +332,29 @@ function collect(events, winStart, winEnd) {
       }
     }
   }
-  for (const d of Object.keys(byDay)) {
-    byDay[d].sort((a, b) => (a.start.allDay ? -1 : a.startMinutes) - (b.start.allDay ? -1 : b.startMinutes));
+  for (const list of Object.values(byDay)) {
+    list.sort((a, b) => (a.start.allDay ? -1 : a.startMinutes) - (b.start.allDay ? -1 : b.startMinutes));
   }
   return byDay;
 }
 
 /* ---------- HTML ---------- */
 
-function esc(s) {
+function esc(s: string): string {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function cell(list) {
+function cell(list: string[]): string {
   const shown = list.slice(0, MAX_NOTES).map((t) => '<div class="n">' + esc(t) + '</div>').join('');
   const more = list.length > MAX_NOTES ? '<div class="m">+' + (list.length - MAX_NOTES) + ' more</div>' : '';
   return shown + more;
 }
 
-function render(o) {
-  const rowDefs = [{ k: 'k1', name: o.name1 }, { k: 'k2', name: o.name2 }];
+function render(o: RenderInput): string {
+  const rowDefs: { k: keyof Rows; name: string }[] = [
+    { k: 'k1', name: o.name1 },
+    { k: 'k2', name: o.name2 },
+  ];
 
   let grid = '<div class="c corner">' + esc(o.updated) + '</div>';
   for (const d of o.days) {

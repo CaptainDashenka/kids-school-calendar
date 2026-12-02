@@ -27,14 +27,18 @@ Set them under Worker -> Settings -> Variables and Secrets (never commit them):
 
 ## Deploy
 Pushes to `main` deploy automatically through Cloudflare Workers Builds
-(Worker -> Settings -> Builds -> connect this repo; build command `npm test`,
+(Worker -> Settings -> Builds -> connect this repo; build command `npm run check`,
 deploy command `npx wrangler deploy`). The Worker name in `wrangler.toml` must match
-the Worker in the dashboard. You can also paste `worker.js` into the dashboard editor
-or run `npx wrangler deploy` yourself. Then open `https://<worker>.workers.dev/?key=<KEY>`.
+the Worker in the dashboard. You can also run `npx wrangler deploy` yourself.
+Wrangler compiles the TypeScript when it deploys; `npm run check` only type-checks and tests.
+
+Then open `https://<worker>.workers.dev/?key=<KEY>`.
 In SenseCraft HMI add that full URL as a Web Content page and assign it to the device.
 
-## Test locally
-`npm test` runs the Worker against `test/sample.ics` with a fixed date and prints
+## Develop
+The code is TypeScript in `src/worker.ts` (strict mode).
+- `npm run typecheck` generates Cloudflare's runtime types and runs `tsc --noEmit`.
+- `npm test` runs the Worker against `test/sample.ics` with a fixed date and prints
 the notes it placed. It writes `test/out.html`, which you can open in a browser.
 
 ## Known limits

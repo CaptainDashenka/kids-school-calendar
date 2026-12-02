@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/run.mjs"
+    "types": "wrangler types",
+    "typecheck": "npm run types && tsc --noEmit",
+    "test": "tsx test/run.mjs",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.170.0"
   }
 }

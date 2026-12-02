@@ -5,7 +5,7 @@
 # (Worker -> Settings -> Variables and Secrets) or with `npx wrangler secret put <NAME>`:
 #   ICS_URL, KEY, KID1, KID2 (and optionally TZ_OFFSET_MIN)
 name = "kids-calendar"
-main = "worker.js"
+main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 
 # Don't let a deploy wipe variables that were set in the dashboard.
