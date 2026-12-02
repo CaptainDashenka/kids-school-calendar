@@ -1,4 +1,4 @@
-// Cloudflare Worker: 7-day school-events grid for an 800x480 e-ink display.
+// Cloudflare Worker: 7-day school-events grid for an e-ink display (page size set by PAGE_W/PAGE_H below).
 // Reads a Google Calendar's private iCal link and puts each event in the row
 // of the child whose name (or initial) appears in the title. Events that name
 // neither child are ignored. Returns a plain HTML page.
@@ -17,7 +17,14 @@
 const DAY = 86400000;
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MAX_NOTES = 4;
+const MAX_NOTES = 3;
+
+// Page layout in pixels. Change PAGE_H to resize the page; the day rows share
+// whatever height is left after the header, and the font sizes stay the same.
+const PAGE_W = 800;
+const PAGE_H = 360;
+const HEADER_H = 56; // weekday + date text needs about 50px, so keep this >= 52
+const LABEL_W = 92; // width of the child-name column
 
 /* ---------- types ---------- */
 
@@ -374,12 +381,12 @@ function render(o: RenderInput): string {
   const errBar = o.error ? '<div class="err">' + esc(o.error) + '</div>' : '';
 
   return '<!DOCTYPE html><html><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=800">' +
+    '<meta name="viewport" content="width=' + PAGE_W + '">' +
     '<style>' +
     'html,body{margin:0;padding:0;background:#fff;color:#000;}' +
-    'body{width:800px;height:480px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;position:relative;}' +
-    '.grid{display:grid;grid-template-columns:92px repeat(7,1fr);grid-template-rows:56px repeat(' + rowDefs.length + ',1fr);' +
-    'width:800px;height:480px;box-sizing:border-box;border:2px solid #000;}' +
+    'body{width:' + PAGE_W + 'px;height:' + PAGE_H + 'px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;position:relative;}' +
+    '.grid{display:grid;grid-template-columns:' + LABEL_W + 'px repeat(7,1fr);grid-template-rows:' + HEADER_H + 'px repeat(' + rowDefs.length + ',1fr);' +
+    'width:' + PAGE_W + 'px;height:' + PAGE_H + 'px;box-sizing:border-box;border:2px solid #000;}' +
     '.c{min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;padding:4px 5px;border-right:1px solid #000;border-bottom:1px solid #000;}' +
     '.c.we{background:#ececec;}' +
     '.corner{font-size:11px;padding:4px;color:#444;background:#fff;display:flex;align-items:flex-end;}' +
